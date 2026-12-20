@@ -8,28 +8,23 @@ const { userCtrl } = require("../../controllers/userCtrl");
 
 const router = express.Router();
 
-router.post("/registration", express.json(), userCtrl.createUser);
+router.post("/registration", userCtrl.createUser);
+router.get("/verify-email", userCtrl.verifyEmail);
 
-router.post("/login", express.json(), userCtrl.login);
-router.post("/logout", verifyToken, express.json(), userCtrl.logout);
+router.post("/login", userCtrl.login);
+router.post("/logout", verifyToken, userCtrl.logout);
 
 router.get("/hello", express.json(), userCtrl.hello);
 
-router.post(
-  "/user/messages/send",
-  verifyToken,
-  express.json(),
-  userCtrl.sendMessage
-);
+router.post("/user/messages/send", verifyToken, userCtrl.sendMessage);
 
-router.get("/user/messages", verifyToken, express.json(), userCtrl.getMessages);
+router.get("/user/messages", verifyToken, userCtrl.getMessages);
 
-router.get("/users", verifyToken, express.json(), userCtrl.getUsers);
+router.get("/users", verifyToken, userCtrl.getUsers);
 
 router.get(
   "/users/current",
   verifyToken,
-  express.json(),
   userCtrl.findUserByToken
 );
 
@@ -44,20 +39,18 @@ router.patch(
 
 router.post(
   "/message/delete",
-  // verifyToken,
-  express.json(),
+  verifyToken,
   userCtrl.deleteMessage
 );
 
 router.post(
   "/message/update",
-  // verifyToken,
-  express.json(),
+  verifyToken,
   userCtrl.updateMessage
 );
 
 router.post("/img", verifyToken, upload.single("img"), userCtrl.uploadImg);
 
-router.get("/privateHistory", express.json(), userCtrl.fetchPrivateHistory);
+router.get("/privateHistory", verifyToken, userCtrl.fetchPrivateHistory);
 
 module.exports = router;

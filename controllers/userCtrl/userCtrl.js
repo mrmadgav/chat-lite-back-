@@ -1,323 +1,50 @@
-const { userService } = require("../../services/userService");
-const { UserModel } = require("../../models");
-const jwt = require("jsonwebtoken");
-const fs = require("fs/promises");
-const Jimp = require("jimp");
+const { userService } = require('../../services/userService');
+const jwt = require('jsonwebtoken');
+const fs = require('fs/promises');
+const io = require('../../server').getSocketIo();
+const { sendVerificationEmail } = require('../../services/emailService');
 
-const server = require("../../server");
-const io = server.getSocketIo();
+const fail = (res, status, message) => res.status(status).json({ status: 'error', code: status, message });
+function input(req, name) { return typeof req.body[name] === 'string' ? req.body[name].trim() : ''; }
 
-const addAvatar = async (req, res, next) => {
+async function createUser(req, res, next) {
   try {
-    return res.json({
-      status: "success",
-      code: 200,
-    });
-  } catch (err) {
-    res.status(500).json({
-      message: "Signing up failed, please try again.",
-      error: error,
-    });
-  }
-};
-
-const cloudAvatar = async (req, res, next) => {
+    const email = input(req, 'email'); const password = input(req, 'password'); const nickname = input(req, 'nickname');
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password || !nickname || password.length < 8) return fail(res, 400, 'Valid email, nickname and password (minimum 8 characters) are required');
+    const user = await userService.createUser({ email, password, nickname });
+    await sendVerificationEmail({ email: user.email, nickname: user.nickname, token: user.verificationToken });
+    res.status(201).json({ status: 'success', code: 201, data: { email: user.email, nickname: user.nickname, message: 'Check your email to confirm registration' } });
+  } catch (error) { if (error.code === '23505') return fail(res, 409, 'Email or nickname is already in use'); next(error); }
+}
+async function login(req, res, next) {
   try {
-    const token = String(req.body.token);
-    const incomeToken = req.headers.authorization.slice(7);
-    const user = await userService.findUserByToken(incomeToken);
-    const filePath = req.file.path;
-
-    async function resize() {
-      // Read the image.
-      const image = await Jimp.read(filePath);
-      await image.crop(20, 20, 40, 100);
-      await image.writeAsync(`tmp/ava_60x60.png`);
-    }
-    resize();
-    // console.log(filePath);
-    let avatarUrl = await userService.cloudAvatar(user.id, filePath);
-
-    return res.json({
-      status: "Success",
-      code: 200,
-      data: {
-        avatarUrl,
-      },
-    });
-  } catch (err) {
-    next(err);
-  }
-};
-
-const createUser = async (req, res, next) => {
-  const { email, password, nickname } = req.body;
-  const userExist = await UserModel.findOne({ email });
-  if (userExist) {
-    return res.status(409).json({
-      status: "error",
-      code: 409,
-      message: "Email is already in use",
-      data: "Conflict",
-    });
-  }
+    const user = await userService.findUserByEmail(input(req, 'email'));
+    if (user && !user.emailVerified) return fail(res, 403, 'Email is not verified. Check your inbox for the confirmation link');
+    const valid = user && await require('bcryptjs').compare(input(req, 'password'), user.password_hash);
+    if (!valid) return fail(res, 401, 'Email or password is wrong');
+    const token = jwt.sign({ sub: user.id }, process.env.JWT_SECRET, { expiresIn: '8h' });
+    await userService.updateUserToken(user.id, token); await userService.setOnline(user.id, true); io.emit('user:login', user.nickname);
+    res.json({ status: 'Success', code: 200, data: { token, userId: user.id, email: user.email, nickname: user.nickname } });
+  } catch (error) { next(error); }
+}
+async function verifyEmail(req, res, next) {
   try {
-    await userService.createUser({ email, password, nickname });
-
-    // const user = await userService.findUserByEmail(email);
-    // const userId = user.id
-    // const payload = { userId };
-    // const token = jwt.sign(payload, SECRET_KEY, { expiresIn: "8h" });
-    // await userService.updateUserToken(user._id, token);
-    // await userService.setOnline(user._id, true);
-
-    // io.emit("user:login", nickname);
-
-    res.status(201).json({
-      status: "success",
-      code: 201,
-      data: {
-        email: email,
-        nickname: nickname,
-      },
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-const SECRET_KEY = process.env.JWT_SECRET;
-
-const login = async (req, res, next) => {
-  try {
-    const { email, password } = req.body;
-    const user = await userService.findUserByEmail(email);
-
-    const isPasswordValid = await user?.validPassword(password);
-
-    if (!user || !isPasswordValid) {
-      //вернуть потом !isPasswordValid
-      return res.status(501).json({
-        status: "Error",
-        code: 501,
-        data: "Unauthorized",
-        message: "Email or password is wrong",
-      });
-    }
-
-    const userId = user._id;
-    const payload = { userId };
-    const token = jwt.sign(payload, SECRET_KEY, { expiresIn: "8h" });
-    await userService.updateUserToken(userId, token);
-
-    const onLine = true;
-    const _id = user.id;
-    await userService.setOnline(_id, onLine);
-
-    const userNick = await userService.getuserNick(userId);
-    io.emit("user:login", userNick);
-
-    return res.json({
-      status: "Success",
-      code: 200,
-      data: { token: token, userId: userId, email: email, nickname: userNick },
-    });
-  } catch (e) {
-    next(e);
-  }
-};
-
-const logout = async (req, res, next) => {
-  try {
-    const incomeToken = req.headers.authorization.slice(7);
-    const id = String(req.body.id);
-    const onLine = false;
-    await userService.setOnline(id, onLine);
-    await userService.updateUserToken(id, null);
-    io.emit("user:logout");
-    return res.json({
-      status: "success",
-      code: 200,
-      data: "Logout successful",
-    });
-  } catch (e) {
-    next(e);
-  }
-};
-
-const getMessages = async (req, res, next) => {
-  try {
-    const userId = String(req.body.user._id);
-    const result = await userService.getMessages(userId);
-    return res.json({
-      status: "success",
-      code: 200,
-      data: result,
-    });
-  } catch (e) {
-    next(e);
-  }
-};
-
-const getUsers = async (req, res, next) => {
-  try {
-    const result = await userService.getUsers();
-    return res.json({
-      status: "success",
-      code: 200,
-      data: result,
-    });
-  } catch (e) {
-    next(e);
-  }
-};
-
-const sendMessage = async (req, res, next) => {
-  try {
-    const nickname = String(req.body.nickname);
-    const text = String(req.body.text);
-    const id = String(req.body.id);
-    const roomId = String(req.body.roomId);
-    const result = await userService.sendMessage(nickname, text, id, roomId);
-
-    return res.json({
-      status: "success",
-      code: 200,
-      data: { "message have sent": result },
-    });
-  } catch (e) {
-    next(e);
-  }
-};
-
-const findUserByToken = async (req, res, next) => {
-  try {
-    const token = String(req.body.token);
-    const incomeToken = req.headers.authorization.slice(7);
-    const result = await userService.findUserByToken(incomeToken);
-    return res.json({
-      status: "success",
-      code: 200,
-      data: {
-        _id: result._id,
-        nickname: result.nickname,
-        urlAvatar: result.urlAvatar,
-      },
-    });
-  } catch (e) {
-    next(e);
-  }
-};
-
-const fetchMessages = async (req, res, next) => {
-  try {
-    const result = await userService.fetchMessages();
-    return res.json({
-      status: "success",
-      code: 200,
-      data: result,
-    });
-  } catch (e) {
-    next(e);
-  }
-};
-
-const deleteMessage = async (req, res, next) => {
-  try {
-    const id = req.body.id;
-    const roomId = req.body.roomId;
-    const result = await userService.deleteMessage(id, roomId);
-    return res.json({
-      status: "success",
-      code: 200,
-      data: result,
-    });
-  } catch (e) {
-    next(e);
-  }
-};
-
-const updateMessage = async (req, res, next) => {
-  try {
-    const id = req.body.id;
-    const text = req.body.text;
-    const roomId = req.body.roomId;
-    const result = await userService.updateMessage(id, text, roomId);
-    return res.json({
-      status: "success",
-      code: 200,
-      data: result,
-    });
-  } catch (e) {
-    next(e);
-  }
-};
-
-const uploadImg = async (req, res, next) => {
-  try {
-    const incomeToken = req.headers.authorization.slice(7);
-    const user = await userService.findUserByToken(incomeToken);
-    const filePath = req.file.path;
-    const roomId = req.query.roomId;
-    console.log("req.query", req.query);
-    let imgUrl = await userService.uploadImg(
-      user.id,
-      filePath,
-      user.nickname,
-      roomId
-    );
-
-    return res.json({
-      status: "Success",
-      code: 200,
-      data: {
-        imgUrl,
-      },
-    });
-  } catch (err) {
-    next(err);
-  }
-};
-
-const fetchPrivateHistory = async (req, res, next) => {
-  try {
-    const result = await userService.fetchPrivateHistory(req.query.roomId);
-    return res.json({
-      status: "success",
-      code: 200,
-      data: result,
-    });
-  } catch (e) {
-    next(e);
-  }
-};
-
-const hello = async (req, res, next) => {
-  try {
-    return res.json({
-      status: "success",
-      code: 200,
-      data: "hello world",
-    });
-  } catch (e) {
-    next(e);
-  }
-};
-
-module.exports = {
-  addAvatar,
-  cloudAvatar,
-  createUser,
-  login,
-  logout,
-  getMessages,
-  sendMessage,
-  findUserByToken,
-  fetchMessages,
-  deleteMessage,
-  getUsers,
-  updateMessage,
-  uploadImg,
-  fetchPrivateHistory,
-  hello,
-};
+    const user = await userService.verifyEmailToken(req.query.token);
+    const appUrl = (process.env.CLIENT_APP_URL || 'http://localhost:3002').replace(/\/$/, '');
+    if (!user) return res.redirect(`${appUrl}/login?verified=0`);
+    return res.redirect(`${appUrl}/login?verified=1`);
+  } catch (error) { return next(error); }
+}
+async function logout(req, res, next) { try { await userService.updateUserToken(req.user.id, null); await userService.setOnline(req.user.id, false); io.emit('user:logout'); res.json({ status: 'success', code: 200, data: 'Logout successful' }); } catch (e) { next(e); } }
+async function getMessages(req, res, next) { try { res.json({ status: 'success', code: 200, data: await userService.getMessages(req.user.id) }); } catch (e) { next(e); } }
+async function getUsers(req, res, next) { try { res.json({ status: 'success', code: 200, data: await userService.getUsers() }); } catch (e) { next(e); } }
+async function sendMessage(req, res, next) { try { const text = input(req, 'text'); if (!text) return fail(res, 400, 'Message text is required'); const result = await userService.sendMessage(req.user.nickname, text, input(req, 'id'), input(req, 'roomId'), req.user.id); res.json({ status: 'success', code: 200, data: { 'message have sent': result } }); } catch (e) { next(e); } }
+async function findUserByToken(req, res) { res.json({ status: 'success', code: 200, data: { _id: req.user.id, nickname: req.user.nickname, urlAvatar: req.user.urlAvatar } }); }
+async function fetchMessages(req, res, next) { try { res.json({ status: 'success', code: 200, data: await userService.fetchMessages() }); } catch (e) { next(e); } }
+async function deleteMessage(req, res, next) { try { await userService.deleteMessage(input(req, 'id'), input(req, 'roomId'), req.user.id); res.json({ status: 'success', code: 200 }); } catch (e) { next(e); } }
+async function updateMessage(req, res, next) { try { const text = input(req, 'text'); await userService.updateMessage(input(req, 'id'), text, input(req, 'roomId'), req.user.id); res.json({ status: 'success', code: 200 }); } catch (e) { next(e); } }
+async function uploadImg(req, res, next) { try { if (!req.file) return fail(res, 400, 'Image is required'); const result = await userService.uploadImg(req.user.id, req.file.path, req.user.nickname, req.query.roomId, input(req, 'caption')); await fs.unlink(req.file.path).catch(() => {}); res.json({ status: 'Success', code: 200, data: { imgUrl: result } }); } catch (e) { next(e); } }
+async function cloudAvatar(req, res, next) { try { if (!req.file) return fail(res, 400, 'Avatar is required'); const result = await userService.cloudAvatar(req.user.id, req.file.path); await fs.unlink(req.file.path).catch(() => {}); res.json({ status: 'Success', code: 200, data: { avatarUrl: result } }); } catch (e) { next(e); } }
+async function fetchPrivateHistory(req, res, next) { try { res.json({ status: 'success', code: 200, data: await userService.fetchPrivateHistory(req.query.roomId) }); } catch (e) { next(e); } }
+async function hello(req, res) { res.json({ status: 'success', code: 200, data: 'hello world' }); }
+module.exports = { createUser, login, verifyEmail, logout, getMessages, getUsers, sendMessage, findUserByToken, fetchMessages, deleteMessage, updateMessage, uploadImg, cloudAvatar, fetchPrivateHistory, hello };
