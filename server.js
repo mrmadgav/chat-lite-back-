@@ -24,7 +24,7 @@ const corsOptions = {
 app.use(cors(corsOptions));
 
 const server = http.createServer(app);
-const io = new Server(server, { transports: ['websocket'], cors: corsOptions });
+const io = new Server(server, { transports: ['polling', 'websocket'], cors: corsOptions });
 io.on('connection', (socket) => {
   socket.broadcast.emit('user:join', socket.id);
   socket.on('typing', (data) => socket.broadcast.emit('userTyping', data));
