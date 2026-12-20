@@ -38,6 +38,9 @@ async function renewVerificationToken(email) {
   if (!r.rows[0]) return null;
   return { ...r.rows[0], verificationToken };
 }
+async function markEmailVerified(email) {
+  await query('UPDATE users SET email_verified = TRUE, verification_token_hash = NULL, verification_expires_at = NULL WHERE email = $1', [email.trim().toLowerCase()]);
+}
 async function deleteUnverifiedUser(email) {
   await query('DELETE FROM users WHERE email = $1 AND email_verified = FALSE', [email.trim().toLowerCase()]);
 }
@@ -75,4 +78,4 @@ async function uploadToCloudinary(filePath, folder) {
 }
 async function cloudAvatar(userId, filePath) { const uploaded = await uploadToCloudinary(filePath, 'Avatars'); await query('UPDATE users SET avatar_url = $1 WHERE id = $2', [uploaded.secure_url, userId]); return uploaded.secure_url; }
 async function uploadImg(userId, filePath, nickname, roomId, caption = '') { const uploaded = await uploadToCloudinary(filePath, `files/${userId}`); return sendMessage(nickname, caption, nanoid(), roomId, userId, uploaded.secure_url); }
-module.exports = { createUser, refreshUnverifiedUser, renewVerificationToken, deleteUnverifiedUser, verifyEmailToken, findUserByEmail, findUserByToken, findUserById, updateUserToken, setOnline, updateNickname, getUsers, getMessages, fetchMessages, sendMessage, deleteMessage, updateMessage, fetchPrivateHistory, cloudAvatar, uploadImg };
+module.exports = { createUser, refreshUnverifiedUser, renewVerificationToken, markEmailVerified, deleteUnverifiedUser, verifyEmailToken, findUserByEmail, findUserByToken, findUserById, updateUserToken, setOnline, updateNickname, getUsers, getMessages, fetchMessages, sendMessage, deleteMessage, updateMessage, fetchPrivateHistory, cloudAvatar, uploadImg };

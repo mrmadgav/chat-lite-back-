@@ -6,6 +6,7 @@ const { sendVerificationEmail } = require('../../services/emailService');
 
 const fail = (res, status, message) => res.status(status).json({ status: 'error', code: status, message });
 function input(req, name) { return typeof req.body[name] === 'string' ? req.body[name].trim() : ''; }
+function emailVerificationRequired() { return process.env.REQUIRE_EMAIL_VERIFICATION !== 'false'; }
 
 async function createUser(req, res, next) {
   try {
@@ -17,6 +18,11 @@ async function createUser(req, res, next) {
     const user = existing
       ? await userService.refreshUnverifiedUser({ email: normalizedEmail, password, nickname })
       : await userService.createUser({ email: normalizedEmail, password, nickname });
+    if (!emailVerificationRequired()) {
+      await userService.markEmailVerified(user.email);
+      const code = existing ? 200 : 201;
+      return res.status(code).json({ status: 'success', code, data: { email: user.email, nickname: user.nickname, message: 'Registration successful. You can log in now' } });
+    }
     try {
       await sendVerificationEmail({ email: user.email, nickname: user.nickname, token: user.verificationToken });
     } catch (mailError) {
@@ -36,7 +42,7 @@ async function createUser(req, res, next) {
 async function login(req, res, next) {
   try {
     const user = await userService.findUserByEmail(input(req, 'email'));
-    if (user && !user.emailVerified) return fail(res, 403, 'Email is not verified. Check your inbox for the confirmation link');
+    if (emailVerificationRequired() && user && !user.emailVerified) return fail(res, 403, 'Email is not verified. Check your inbox for the confirmation link');
     const valid = user && await require('bcryptjs').compare(input(req, 'password'), user.password_hash);
     if (!valid) return fail(res, 401, 'Email or password is wrong');
     const token = jwt.sign({ sub: user.id }, process.env.JWT_SECRET, { expiresIn: '8h' });
@@ -46,6 +52,7 @@ async function login(req, res, next) {
 }
 async function resendVerification(req, res, next) {
   try {
+    if (!emailVerificationRequired()) return res.json({ status: 'success', code: 200, data: { message: 'Email verification is disabled in study mode' } });
     const email = input(req, 'email').toLowerCase();
     const user = await userService.renewVerificationToken(email);
     if (user) await sendVerificationEmail({ email: user.email, nickname: user.nickname, token: user.verificationToken });
