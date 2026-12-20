@@ -11,6 +11,7 @@ const pool = new Pool({
   ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
   max: 10, idleTimeoutMillis: 30000,
 });
+pool.on('connect', (client) => client.query("SET client_encoding TO 'UTF8'"));
 const query = (text, params) => pool.query(text, params);
 async function migrate() {
   await query(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));

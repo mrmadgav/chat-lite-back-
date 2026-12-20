@@ -28,6 +28,7 @@ router.get(
   verifyToken,
   userCtrl.findUserByToken
 );
+router.patch("/users/current/nickname", verifyToken, userCtrl.updateNickname);
 
 router.get("/messages/", userCtrl.fetchMessages);
 

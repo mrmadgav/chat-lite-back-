@@ -48,6 +48,14 @@ async function findUserByToken(token) { const r = await query(`SELECT ${userFiel
 async function findUserById(id) { const r = await query(`SELECT ${userFields} FROM users WHERE id = $1`, [id]); return r.rows[0] || null; }
 async function updateUserToken(id, token) { await query('UPDATE users SET token = $1::text, is_online = ($1::text IS NOT NULL) WHERE id = $2::uuid', [token, id]); }
 async function setOnline(id, online) { await query('UPDATE users SET is_online = $1 WHERE id = $2', [Boolean(online), id]); }
+async function updateNickname(id, nickname) {
+  const value = String(nickname || '').trim();
+  if (!value) throw Object.assign(new Error('Nickname is required'), { status: 400 });
+  const r = await query('UPDATE users SET nickname = $1 WHERE id = $2 RETURNING nickname', [value, id]);
+  if (!r.rows[0]) throw Object.assign(new Error('User not found'), { status: 404 });
+  await query('UPDATE messages SET nickname = $1 WHERE sender_id = $2', [value, id]);
+  return r.rows[0].nickname;
+}
 async function getUsers() { const r = await query('SELECT id AS "_id", nickname, is_online AS "isOnline", avatar_url AS "urlAvatar" FROM users ORDER BY nickname'); return r.rows; }
 async function getMessages() { const r = await query('SELECT id, text, image_url, created_at, nickname FROM messages WHERE room_id IS NULL ORDER BY created_at'); return r.rows.map(mapMessage); }
 async function fetchMessages() { return { messages: await getMessages() }; }
@@ -64,4 +72,4 @@ async function uploadToCloudinary(filePath, folder) {
 }
 async function cloudAvatar(userId, filePath) { const uploaded = await uploadToCloudinary(filePath, 'Avatars'); await query('UPDATE users SET avatar_url = $1 WHERE id = $2', [uploaded.secure_url, userId]); return uploaded.secure_url; }
 async function uploadImg(userId, filePath, nickname, roomId, caption = '') { const uploaded = await uploadToCloudinary(filePath, `files/${userId}`); return sendMessage(nickname, caption, nanoid(), roomId, userId, uploaded.secure_url); }
-module.exports = { createUser, refreshUnverifiedUser, renewVerificationToken, verifyEmailToken, findUserByEmail, findUserByToken, findUserById, updateUserToken, setOnline, getUsers, getMessages, fetchMessages, sendMessage, deleteMessage, updateMessage, fetchPrivateHistory, cloudAvatar, uploadImg };
+module.exports = { createUser, refreshUnverifiedUser, renewVerificationToken, verifyEmailToken, findUserByEmail, findUserByToken, findUserById, updateUserToken, setOnline, updateNickname, getUsers, getMessages, fetchMessages, sendMessage, deleteMessage, updateMessage, fetchPrivateHistory, cloudAvatar, uploadImg };
