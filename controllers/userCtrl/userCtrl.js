@@ -11,9 +11,20 @@ async function createUser(req, res, next) {
   try {
     const email = input(req, 'email'); const password = input(req, 'password'); const nickname = input(req, 'nickname');
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password || !nickname || password.length < 8) return fail(res, 400, 'Valid email, nickname and password (minimum 8 characters) are required');
-    const user = await userService.createUser({ email, password, nickname });
-    await sendVerificationEmail({ email: user.email, nickname: user.nickname, token: user.verificationToken });
-    res.status(201).json({ status: 'success', code: 201, data: { email: user.email, nickname: user.nickname, message: 'Check your email to confirm registration' } });
+    const normalizedEmail = email.toLowerCase();
+    const existing = await userService.findUserByEmail(normalizedEmail);
+    if (existing && existing.emailVerified) return fail(res, 409, 'Email or nickname is already in use');
+    const user = existing
+      ? await userService.refreshUnverifiedUser({ email: normalizedEmail, password, nickname })
+      : await userService.createUser({ email: normalizedEmail, password, nickname });
+    try {
+      await sendVerificationEmail({ email: user.email, nickname: user.nickname, token: user.verificationToken });
+    } catch (mailError) {
+      console.error('[registration] verification email failed:', mailError.code || mailError.message);
+      return fail(res, 503, 'Registration was saved, but the confirmation email could not be sent. Please try registration again later');
+    }
+    const code = existing ? 200 : 201;
+    res.status(code).json({ status: 'success', code, data: { email: user.email, nickname: user.nickname, message: 'Confirmation email sent. Check your inbox and spam folder' } });
   } catch (error) { if (error.code === '23505') return fail(res, 409, 'Email or nickname is already in use'); next(error); }
 }
 async function login(req, res, next) {
