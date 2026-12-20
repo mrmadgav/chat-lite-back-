@@ -7,6 +7,27 @@ function verificationUrl(token) {
 
 async function sendVerificationEmail({ email, nickname, token }) {
   const url = verificationUrl(token);
+  const resendApiKey = process.env.RESEND_API_KEY;
+  if (resendApiKey) {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${resendApiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: process.env.RESEND_FROM || 'onboarding@resend.dev',
+        to: [email],
+        subject: 'Confirm your Le Chat registration',
+        html: `<p>Hello, ${nickname}!</p><p>Click the link below to confirm your Le Chat registration:</p><p><a href="${url}">Confirm registration</a></p><p>This link is valid for 24 hours.</p>`,
+        text: `Hello, ${nickname}! Confirm your Le Chat registration: ${url}`,
+      }),
+    });
+    if (!response.ok) {
+      const details = await response.text();
+      const error = new Error(`Resend API error ${response.status}: ${details}`);
+      error.code = 'RESEND_API_ERROR';
+      throw error;
+    }
+    return { delivered: true, url };
+  }
   const hasSmtp = process.env.SMTP_HOST && process.env.SMTP_PORT && process.env.SMTP_USER && process.env.SMTP_PASSWORD;
 
   if (!hasSmtp) {
