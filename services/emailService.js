@@ -7,6 +7,29 @@ function verificationUrl(token) {
 
 async function sendVerificationEmail({ email, nickname, token }) {
   const url = verificationUrl(token);
+  const sendGridApiKey = process.env.SENDGRID_API_KEY;
+  if (sendGridApiKey) {
+    const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${sendGridApiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        personalizations: [{ to: [{ email }] }],
+        from: { email: process.env.SENDGRID_FROM_EMAIL, name: process.env.SENDGRID_FROM_NAME || 'Le Chat' },
+        subject: 'Confirm your Le Chat registration',
+        content: [
+          { type: 'text/plain', value: `Hello, ${nickname}! Confirm your Le Chat registration: ${url}` },
+          { type: 'text/html', value: `<p>Hello, ${nickname}!</p><p>Click the link below to confirm your Le Chat registration:</p><p><a href="${url}">Confirm registration</a></p><p>This link is valid for 24 hours.</p>` },
+        ],
+      }),
+    });
+    if (!response.ok) {
+      const details = await response.text();
+      const error = new Error(`SendGrid API error ${response.status}: ${details}`);
+      error.code = 'SENDGRID_API_ERROR';
+      throw error;
+    }
+    return { delivered: true, url };
+  }
   const resendApiKey = process.env.RESEND_API_KEY;
   if (resendApiKey) {
     const response = await fetch('https://api.resend.com/emails', {

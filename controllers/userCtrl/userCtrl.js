@@ -24,6 +24,8 @@ async function createUser(req, res, next) {
       if (!existing) await userService.deleteUnverifiedUser(normalizedEmail);
       const message = mailError.code === 'RESEND_API_ERROR'
         ? 'The email service is not ready for external recipients. The administrator must verify a sending domain in Resend'
+        : mailError.code === 'SENDGRID_API_ERROR'
+          ? 'The email service rejected the message. The administrator must verify the sender address in SendGrid'
         : 'The confirmation email could not be sent. Please try again later';
       return fail(res, 503, message);
     }
