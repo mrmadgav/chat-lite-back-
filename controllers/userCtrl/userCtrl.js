@@ -38,6 +38,14 @@ async function login(req, res, next) {
     res.json({ status: 'Success', code: 200, data: { token, userId: user.id, email: user.email, nickname: user.nickname } });
   } catch (error) { next(error); }
 }
+async function resendVerification(req, res, next) {
+  try {
+    const email = input(req, 'email').toLowerCase();
+    const user = await userService.renewVerificationToken(email);
+    if (user) await sendVerificationEmail({ email: user.email, nickname: user.nickname, token: user.verificationToken });
+    res.json({ status: 'success', code: 200, data: { message: 'If the account exists and is not verified, a new confirmation email has been sent' } });
+  } catch (error) { console.error('[verification] resend failed:', error.code || error.message); res.status(503).json({ status: 'error', code: 503, message: 'The confirmation email could not be sent. Please try again later' }); }
+}
 async function verifyEmail(req, res, next) {
   try {
     const user = await userService.verifyEmailToken(req.query.token);
@@ -58,4 +66,4 @@ async function uploadImg(req, res, next) { try { if (!req.file) return fail(res,
 async function cloudAvatar(req, res, next) { try { if (!req.file) return fail(res, 400, 'Avatar is required'); const result = await userService.cloudAvatar(req.user.id, req.file.path); await fs.unlink(req.file.path).catch(() => {}); res.json({ status: 'Success', code: 200, data: { avatarUrl: result } }); } catch (e) { next(e); } }
 async function fetchPrivateHistory(req, res, next) { try { res.json({ status: 'success', code: 200, data: await userService.fetchPrivateHistory(req.query.roomId) }); } catch (e) { next(e); } }
 async function hello(req, res) { res.json({ status: 'success', code: 200, data: 'hello world' }); }
-module.exports = { createUser, login, verifyEmail, logout, getMessages, getUsers, sendMessage, findUserByToken, fetchMessages, deleteMessage, updateMessage, uploadImg, cloudAvatar, fetchPrivateHistory, hello };
+module.exports = { createUser, login, resendVerification, verifyEmail, logout, getMessages, getUsers, sendMessage, findUserByToken, fetchMessages, deleteMessage, updateMessage, uploadImg, cloudAvatar, fetchPrivateHistory, hello };

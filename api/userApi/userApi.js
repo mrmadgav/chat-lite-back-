@@ -9,6 +9,7 @@ const { userCtrl } = require("../../controllers/userCtrl");
 const router = express.Router();
 
 router.post("/registration", userCtrl.createUser);
+router.post("/resend-verification", userCtrl.resendVerification);
 router.get("/verify-email", userCtrl.verifyEmail);
 
 router.post("/login", userCtrl.login);
