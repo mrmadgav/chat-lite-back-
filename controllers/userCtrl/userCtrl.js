@@ -21,7 +21,11 @@ async function createUser(req, res, next) {
       await sendVerificationEmail({ email: user.email, nickname: user.nickname, token: user.verificationToken });
     } catch (mailError) {
       console.error('[registration] verification email failed:', mailError.code || mailError.message);
-      return fail(res, 503, 'Registration was saved, but the confirmation email could not be sent. Please try registration again later');
+      if (!existing) await userService.deleteUnverifiedUser(normalizedEmail);
+      const message = mailError.code === 'RESEND_API_ERROR'
+        ? 'The email service is not ready for external recipients. The administrator must verify a sending domain in Resend'
+        : 'The confirmation email could not be sent. Please try again later';
+      return fail(res, 503, message);
     }
     const code = existing ? 200 : 201;
     res.status(code).json({ status: 'success', code, data: { email: user.email, nickname: user.nickname, message: 'Confirmation email sent. Check your inbox and spam folder' } });
